@@ -7,12 +7,16 @@ from .geometry import padded_size, pet_pixels, grid_pixels, valid_predictions
 
 
 class Adapter:
-    def __init__(self, name, checkpoint, device, threshold=.5, weights='student', trust=False):
+    def __init__(self, name, checkpoint, device, threshold=.5, weights='student', trust=False, *, builder=None, cltr_queries=500):
         import torch
         self.name, self.device, self.threshold = name, device, threshold
         state = read_checkpoint(checkpoint,trust)
         tensors = select_state(state,name,weights)
-        if name == 'sah':
+        if name in ('p2pnet','cltr'):
+            if builder is None:
+                raise ValueError('A leaftip-bench builder is required')
+            self.model, _ = builder(SimpleNamespace(model=name, cltr_queries=cltr_queries), initializing=False)
+        elif name == 'sah':
             from vendor.sah.models import SAHCC, ModelConfig
             self.model = SAHCC(ModelConfig(**state['model_config']))
         elif name == 'apgcc':
@@ -47,6 +51,19 @@ class Adapter:
                 h,w = samples.tensors.shape[-2:]
                 points = pet_pixels(output['pred_points'][0].float().cpu().numpy(),h,w)
                 scores = output['pred_logits'][0].float().softmax(-1)[:,1].cpu().numpy()
+            elif self.name in ('p2pnet','cltr'):
+                if self.name == 'p2pnet':
+                    h,w = padded_size(height,width,16,32)
+                    x = F.pad(x,(0,w-width,0,h-height))
+                output = self.model(x.unsqueeze(0))
+                coordinates = output['pred_points'][0,:,:2].float()
+                logits = output['pred_logits'][0].float()
+                if self.name == 'cltr':
+                    coordinates = coordinates[:,[1,0]] * coordinates.new_tensor([width,height])
+                    scores = logits[:,1].sigmoid().cpu().numpy()
+                else:
+                    scores = logits.softmax(-1)[:,1].cpu().numpy()
+                points = coordinates.cpu().numpy()
             else:
                 multiple,minimum = (32,32) if self.name == 'p2rloss' else (16,32)
                 h,w = padded_size(height,width,multiple,minimum)

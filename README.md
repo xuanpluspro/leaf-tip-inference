@@ -1,6 +1,6 @@
 # leaf-tip-inference
 
-统一 PET、P2RLoss、APGCC、SAH 的植物叶尖推理，用 RiceW3999 训练好的权重预测黑麦草。四个模型源码按 UPSTREAM.json 固定版本内置，不需要同时克隆四个训练仓库。
+统一 PET、P2RLoss、APGCC、SAH、P2PNet、CLTR 的植物叶尖推理，用 RiceW3999 训练好的权重预测黑麦草。前四个模型源码按 UPSTREAM.json 固定版本内置，不需要同时克隆四个训练仓库。
 
 ## 默认输出和行为
 
@@ -214,3 +214,14 @@ python rank_count_samples.py --cgtipnet /path/to/cgtipnet/counts.csv \
 ```
 
 按该图最低表现的几组基线的平均绝对计数误差减去 CGTipNet 的绝对误差排序，不设固定差距门槛。用 selected.txt 或按模型输出的清单出图；空清单跳过。如果论文需固定模型列，就让所选模型都使用 selected.txt。计数接近不意味着定位准确，最终还要结合点位与人工标注检查。不同数据集分开筛选。
+
+## P2PNet 和 CLTR
+
+支持 leaftip-bench 的 `best_checkpoint.pth`，严格加载模型参数，不重新训练或加载 ImageNet 初始化权重。与 `leaf-tip-inference` 同级放已有的 `leaftip-bench`、`CrowdCounting-P2PNet` 和 `CLTR`；后两者须按 [leaftip-bench README](https://github.com/xuanpluspro/leaftip-bench#p2pnet-和-cltr) 锁定提交。目录不同可用 `--bench-root`、`--upstream`。使用训练时兼容的 torch、torchvision 和 SciPy 环境。
+
+```bash
+python predict.py --model p2pnet --weights /path/p2pnet/best_checkpoint.pth --input /path/JPEGImages --split /path/ImageSets/val.txt --output outputs/p2pnet_scores --counts-only
+python predict.py --model cltr --weights /path/cltr/best_checkpoint.pth --input /path/JPEGImages --split /path/ImageSets/val.txt --output outputs/cltr_scores --counts-only
+```
+
+默认整图 FP32，P2PNet 阈值 0.5，CLTR 阈值 0.35，沿用各自训练验证设置。CLTR 默认 500 个查询；训练用过其他值时传 `--cltr-queries`。将两个 counts.csv 加入 rank_count_samples.py；出图时为各模型使用入选清单和新目录，去掉 --counts-only。滑窗改变上下文，验证对齐优先用默认整图。

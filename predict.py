@@ -16,14 +16,14 @@ from inference.records import sha256_file,open_run,atomic_json,atomic_text,expor
 
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--model',required=True,choices=['pet','p2rloss','apgcc','sah'])
+    p.add_argument('--model',required=True,choices=['pet','p2rloss','apgcc','sah','p2pnet','cltr'])
     p.add_argument('--weights','--checkpoint',dest='weights',type=Path,required=True)
     p.add_argument('--input',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True,help='Use a separate output directory per model/checkpoint')
     p.add_argument('--mode',choices=['full','tile'],default='full')
     p.add_argument('--tile-size',type=int,default=512)
     p.add_argument('--overlap',type=int,default=128)
-    p.add_argument('--threshold',type=float,default=.5,help='Foreground probability; P2RLoss .5 equals output logit > 0')
+    p.add_argument('--threshold',type=float,help='Foreground probability; default 0.35 for CLTR and 0.5 for other models')
     p.add_argument('--p2r-weights',choices=['student','teacher'],default='student')
     p.add_argument('--device',default='cuda:0')
     p.add_argument('--amp',action=argparse.BooleanOptionalAction,default=False,help='Optional FP16 autocast; default FP32 matches validation')
@@ -40,10 +40,17 @@ def parser():
     group.add_argument('--overwrite',action='store_true')
     p.add_argument('--counts-only',action='store_true')
     p.add_argument('--split',type=Path,help='Extension-free relative image stems')
+    p.add_argument('--bench-root',type=Path,help='leaftip-bench checkout; defaults to sibling directory')
+    p.add_argument('--upstream',type=Path,help='Pinned P2PNet or CLTR checkout; defaults to sibling directory')
+    p.add_argument('--cltr-queries',type=int,default=500)
     return p
 
 
 def main(args):
+    if args.threshold is None:
+        args.threshold = .35 if args.model == 'cltr' else .5
+    if args.cltr_queries < 1:
+        raise ValueError('--cltr-queries must be positive')
     if not 0<args.threshold<1 or not 1<=args.jpg_quality<=100 or (args.radius is not None and args.radius<1) or args.max_images<0:
         raise ValueError('Invalid threshold, JPG quality, radius or max-images')
     if not args.annotation_label.strip():
@@ -84,7 +91,16 @@ def main(args):
     if args.counts_only:
         config['counts_only'] = True
     # Load and validate the model before resetting an existing run's metadata.
-    adapter=Adapter(args.model,args.weights,device,args.threshold,args.p2r_weights,args.trust_checkpoint)
+    external = {}
+    if args.model in ('p2pnet','cltr'):
+        from inference.point_baselines import training_builder
+        siblings = Path(__file__).resolve().parent.parent
+        upstream = args.upstream or siblings/('CLTR' if args.model == 'cltr' else 'CrowdCounting-P2PNet')
+        bench = args.bench_root or siblings/'leaftip-bench'
+        builder, provenance = training_builder(args.model, bench, upstream)
+        external = dict(builder=builder, cltr_queries=args.cltr_queries)
+        config['point_baseline'] = dict(**provenance, cltr_queries=args.cltr_queries)
+    adapter=Adapter(args.model,args.weights,device,args.threshold,args.p2r_weights,args.trust_checkpoint,**external)
     state,manifest=open_run(output,config,args.resume,args.overwrite)
     logger=logging.getLogger('leaf-tip')
     logger.setLevel(logging.INFO)
