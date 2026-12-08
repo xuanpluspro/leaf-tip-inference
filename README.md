@@ -198,3 +198,7 @@ python -m compileall -q inference vendor predict.py slim_checkpoint.py
 旧目录已有的副本和TXT不自动删除；--overwrite仅替换本次输出，不清理旧文件。新设置与旧运行配置不同，请使用新输出目录，不能直接 --resume 旧配置。--overwrite会覆盖同名标注JSON，包括人工修改内容，请保护审核文件。
 
 已有 export_annotations.py 仍是可选的完整打包工具，会复制原图；默认推理不调用它，不需要额外转换。GUI点大小由软件控制。模型推理、坐标和计数保持不变。
+
+## 对比模型论文子图
+
+本仓库独立导出 PET、P2RLoss、APGCC、SAH 的原尺寸预测叠加图。每个模型指定不同的 `--output`，直接取各目录下的 `overlays/` 进行排版。CGTipNet 由 [tipnova](https://github.com/xuanpluspro/tipnova) 的 infer.py 单独出图。两边使用同一批图片、`--mode full`（tipnova 使用默认整图）及相同的 `--radius`。P2PNet 和 CLTR 暂未接入本推理入口。
