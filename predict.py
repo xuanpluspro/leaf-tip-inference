@@ -38,6 +38,8 @@ def parser():
     group=p.add_mutually_exclusive_group()
     group.add_argument('--resume',action='store_true')
     group.add_argument('--overwrite',action='store_true')
+    p.add_argument('--counts-only',action='store_true')
+    p.add_argument('--split',type=Path,help='Extension-free relative image stems')
     return p
 
 
@@ -58,6 +60,14 @@ def main(args):
     torch.cuda.set_device(device)
     source,output=args.input.resolve(),args.output.resolve()
     plan=plan_images(source,output)
+    if args.split:
+        ids = list(dict.fromkeys(line.strip() for line in args.split.read_text(encoding='utf-8-sig').splitlines() if line.strip()))
+        if not ids:
+            raise ValueError('Empty split')
+        lookup = {relative.with_suffix('').as_posix(): (path,relative,target) for path,relative,target in plan}
+        plan = [lookup[key] for key in ids]
+    if args.counts_only:
+        args.save_annotations = args.save_points = args.save_txt = False
     if args.save_annotations:
         for path,_,_ in plan:
             with Image.open(path) as image:
@@ -71,6 +81,8 @@ def main(args):
                 save_annotations=args.save_annotations,annotation_label=args.annotation_label,
                 visualization_version=3,annotation_image_mode='external-basename',save_txt=args.save_txt,
                 upstream=json.loads((Path(__file__).parent/'UPSTREAM.json').read_text(encoding='utf-8')))
+    if args.counts_only:
+        config['counts_only'] = True
     # Load and validate the model before resetting an existing run's metadata.
     adapter=Adapter(args.model,args.weights,device,args.threshold,args.p2r_weights,args.trust_checkpoint)
     state,manifest=open_run(output,config,args.resume,args.overwrite)
@@ -92,7 +104,7 @@ def main(args):
             signature=dict(size=stat.st_size,mtime_ns=stat.st_mtime_ns)
             json_path=output/'points'/relative.parent/(relative.stem+'.json')
             txt_path=json_path.with_suffix('.txt')
-            required=[overlay]+([json_path] if args.save_points else [])
+            required=([] if args.counts_only else [overlay])+([json_path] if args.save_points else [])
             if args.save_txt:
                 required.append(txt_path)
             annotation_image=output/'annotations'/relative
@@ -131,11 +143,12 @@ def main(args):
                     points=point_rows))
             if args.save_txt:
                 atomic_text(txt_path,''.join(f'{x:.6f} {y:.6f}\n' for x,y in points))
-            save_jpeg(draw_points(image,points,args.radius),overlay,args.jpg_quality)
+            if not args.counts_only:
+                save_jpeg(draw_points(image,points,args.radius),overlay,args.jpg_quality)
             state['completed'][key]=dict(input=signature,count=len(points),width=image.width,height=image.height,
                 inference_seconds=seconds,save_seconds=time.perf_counter()-save_begin,peak_allocated_gib=peak,
                 annotation=str(annotation_json.relative_to(output)) if args.save_annotations else '',
-                overlay=str(overlay.relative_to(output)),points=str(json_path.relative_to(output)) if args.save_points else '')
+                overlay='' if args.counts_only else str(overlay.relative_to(output)),points=str(json_path.relative_to(output)) if args.save_points else '')
             atomic_json(manifest,state)
             export_counts(output,state,keys)
             logger.info('count=%d | inference=%.2fs | peak=%.2f GiB | saved=%s',len(points),seconds,peak,overlay.name)

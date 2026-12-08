@@ -202,3 +202,15 @@ python -m compileall -q inference vendor predict.py slim_checkpoint.py
 ## 对比模型论文子图
 
 本仓库独立导出 PET、P2RLoss、APGCC、SAH 的原尺寸预测叠加图。每个模型指定不同的 `--output`，直接取各目录下的 `overlays/` 进行排版。CGTipNet 由 [tipnova](https://github.com/xuanpluspro/tipnova) 的 infer.py 单独出图。两边使用同一批图片、`--mode full`（tipnova 使用默认整图）及相同的 `--radius`。P2PNet 和 CLTR 暂未接入本推理入口。
+
+## 论文对比：先计数，再出图
+
+第一轮，两边推理用同一批图、同一划分（`--split /path/to/ImageSets/val.txt`），追加 `--counts-only`，只保存计数及必要日志。筛图后换新输出目录，移除 `--counts-only`，让 `--split` 指向入选清单。已有完整 counts.csv 可以直接复用。
+
+```bash
+python rank_count_samples.py --cgtipnet /path/to/cgtipnet/counts.csv \
+  --baselines PET=outputs/pet/counts.csv SAH=outputs/sah/counts.csv \
+  --gt /path/to/PointAnnotations --output outputs/paper_selection --top 8 --worst 3
+```
+
+按该图最低表现的几组基线的平均绝对计数误差减去 CGTipNet 的绝对误差排序，不设固定差距门槛。用 selected.txt 或按模型输出的清单出图；空清单跳过。如果论文需固定模型列，就让所选模型都使用 selected.txt。计数接近不意味着定位准确，最终还要结合点位与人工标注检查。不同数据集分开筛选。
